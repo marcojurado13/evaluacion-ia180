@@ -1,7 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { OrderList } from "@/components/order-list";
+import { useEffect, useState } from "react";
 import { ResultView } from "@/components/result-view";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,20 +15,11 @@ type Draft = {
   name: string;
   email: string;
   texts: Record<string, string>;
-  orders: Record<string, string[]>;
+  pairs: Record<string, Record<string, string>>;
   step: number;
 };
 
 const fieldClass = "h-12 bg-white px-3 text-base md:text-base";
-
-function scramble(ids: string[]): string[] {
-  const copy = [...ids];
-  for (let index = copy.length - 1; index > 0; index -= 1) {
-    const swap = Math.floor(Math.random() * (index + 1));
-    [copy[index], copy[swap]] = [copy[swap], copy[index]];
-  }
-  return copy;
-}
 
 function validEmail(value: string): boolean {
   return value.trim() === "" || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
@@ -41,15 +31,7 @@ export function QuizForm({ quiz }: { quiz: PublicQuiz }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [texts, setTexts] = useState<Record<string, string>>({});
-  const [orders, setOrders] = useState<Record<string, string[]>>(() => {
-    const initial: Record<string, string[]> = {};
-    for (const question of quiz.questions) {
-      if (question.type === "order" && question.steps) {
-        initial[question.id] = [...question.steps].reverse().map((step) => step.id);
-      }
-    }
-    return initial;
-  });
+  const [pairs, setPairs] = useState<Record<string, Record<string, string>>>({});
   const [step, setStep] = useState(0);
   const [error, setError] = useState("");
   const [sending, setSending] = useState(false);
@@ -68,12 +50,13 @@ export function QuizForm({ quiz }: { quiz: PublicQuiz }) {
             draft.name.trim().length > 0 ||
             (draft.email ?? "").trim().length > 0 ||
             Object.values(savedTexts).some((value) => value.trim().length > 0) ||
+            Object.values(draft.pairs ?? {}).some((group) => Object.values(group).some((value) => value.trim().length > 0)) ||
             (draft.step ?? 0) > 0;
           if (meaningful) {
             setName(draft.name);
             setEmail(draft.email ?? "");
             setTexts(savedTexts);
-            setOrders((current) => ({ ...current, ...draft.orders }));
+            setPairs(draft.pairs ?? {});
             setStep(Math.min(draft.step ?? 0, totalSteps - 1));
             setRestored(true);
             setReady(true);
@@ -84,15 +67,6 @@ export function QuizForm({ quiz }: { quiz: PublicQuiz }) {
     } catch {
       // Si el borrador está dañado, se empieza de cero.
     }
-    setOrders((current) => {
-      const next = { ...current };
-      for (const question of quiz.questions) {
-        if (question.type === "order" && question.steps) {
-          next[question.id] = scramble(question.steps.map((item) => item.id));
-        }
-      }
-      return next;
-    });
     setReady(true);
   }, [quiz.questions, storageKey, totalSteps]);
 
@@ -102,31 +76,33 @@ export function QuizForm({ quiz }: { quiz: PublicQuiz }) {
       name.trim().length > 0 ||
       email.trim().length > 0 ||
       Object.values(texts).some((value) => value.trim().length > 0) ||
+      Object.values(pairs).some((group) => Object.values(group).some((value) => value.trim().length > 0)) ||
       step > 0;
     if (!meaningful) {
       sessionStorage.removeItem(storageKey);
       return;
     }
-    const draft: Draft = { name, email, texts, orders, step };
+    const draft: Draft = { name, email, texts, pairs, step };
     sessionStorage.setItem(storageKey, JSON.stringify(draft));
-  }, [email, name, orders, ready, step, storageKey, texts]);
+  }, [email, name, pairs, ready, step, storageKey, texts]);
 
   const question = step > 0 && step <= quiz.questions.length ? quiz.questions[step - 1] : null;
-  const labels = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const item of quiz.questions) {
-      for (const entry of item.steps ?? []) map[entry.id] = entry.label;
-    }
-    return map;
-  }, [quiz.questions]);
+
+  function pairValue(questionId: string, fieldId: string): string {
+    return pairs[questionId]?.[fieldId] ?? "";
+  }
 
   function validateCurrent(): string {
     if (step === 0) {
       if (name.trim().length < 2) return "Escribe tu nombre para que Marco sepa de quién es la ficha.";
       if (!validEmail(email)) return "El correo no parece válido. Puedes dejarlo en blanco.";
     }
-    if (question && question.type === "text" && (texts[question.id] ?? "").trim().length < 2) {
+    if (question?.type === "text" && (texts[question.id] ?? "").trim().length < 2) {
       return "Escribe tu respuesta antes de seguir.";
+    }
+    if (question?.type === "pair") {
+      const missing = (question.fields ?? []).find((field) => pairValue(question.id, field.id).trim().length < 2);
+      if (missing) return `Escribe la pregunta para ${missing.label.toLowerCase()}.`;
     }
     return "";
   }
@@ -150,6 +126,14 @@ export function QuizForm({ quiz }: { quiz: PublicQuiz }) {
         setError("Falta una respuesta. Vuelve a esa pregunta.");
         return;
       }
+      if (item.type === "pair") {
+        const missing = (item.fields ?? []).find((field) => (pairs[item.id]?.[field.id] ?? "").trim().length < 2);
+        if (missing) {
+          setStep(index + 1);
+          setError(`Escribe la pregunta para ${missing.label.toLowerCase()}.`);
+          return;
+        }
+      }
     }
     if (name.trim().length < 2) {
       setStep(0);
@@ -157,9 +141,15 @@ export function QuizForm({ quiz }: { quiz: PublicQuiz }) {
       return;
     }
 
-    const answers: Record<string, string | string[]> = {};
+    const answers: Record<string, string | Record<string, string>> = {};
     for (const item of quiz.questions) {
-      answers[item.id] = item.type === "order" ? (orders[item.id] ?? []) : (texts[item.id] ?? "").trim();
+      if (item.type === "pair") {
+        const group: Record<string, string> = {};
+        for (const field of item.fields ?? []) group[field.id] = (pairs[item.id]?.[field.id] ?? "").trim();
+        answers[item.id] = group;
+      } else {
+        answers[item.id] = (texts[item.id] ?? "").trim();
+      }
     }
 
     setSending(true);
@@ -209,6 +199,7 @@ export function QuizForm({ quiz }: { quiz: PublicQuiz }) {
             setStep(0);
             setError("");
             setTexts({});
+            setPairs({});
             setName("");
             setEmail("");
           }}
@@ -284,19 +275,34 @@ export function QuizForm({ quiz }: { quiz: PublicQuiz }) {
               <h1 className="font-heading text-3xl leading-tight text-[#1c1712] sm:text-4xl">{question.prompt}</h1>
               {question.hint ? <p className="text-sm leading-relaxed text-[#5c5146]">{question.hint}</p> : null}
             </div>
-            {question.type === "text" ? (
+            {question.type === "pair" ? (
+              <div className="space-y-4">
+                {(question.fields ?? []).map((field) => (
+                  <div key={field.id} className="space-y-2">
+                    <Label htmlFor={`${question.id}-${field.id}`}>{field.label}</Label>
+                    <Textarea
+                      id={`${question.id}-${field.id}`}
+                      aria-label={`${question.prompt} ${field.label}`}
+                      className="min-h-32 bg-white px-3 py-3 text-base md:text-base"
+                      value={pairValue(question.id, field.id)}
+                      placeholder={field.placeholder}
+                      onChange={(event) =>
+                        setPairs((current) => ({
+                          ...current,
+                          [question.id]: { ...current[question.id], [field.id]: event.target.value },
+                        }))
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            ) : (
               <Textarea
                 aria-label={question.prompt}
                 className="min-h-44 bg-white px-3 py-3 text-base md:text-base"
                 value={texts[question.id] ?? ""}
                 placeholder={question.placeholder}
                 onChange={(event) => setTexts((current) => ({ ...current, [question.id]: event.target.value }))}
-              />
-            ) : (
-              <OrderList
-                labels={labels}
-                order={orders[question.id] ?? []}
-                onChange={(next) => setOrders((current) => ({ ...current, [question.id]: next }))}
               />
             )}
           </div>
@@ -327,14 +333,15 @@ export function QuizForm({ quiz }: { quiz: PublicQuiz }) {
                       Editar
                     </button>
                   </div>
-                  {item.type === "order" ? (
-                    <ol className="text-sm text-[#3d342c]">
-                      {(orders[item.id] ?? []).map((id, position) => (
-                        <li key={id}>
-                          {position + 1}. {labels[id] ?? id}
-                        </li>
+                  {item.type === "pair" ? (
+                    <div className="space-y-1 text-sm whitespace-pre-wrap text-[#3d342c]">
+                      {(item.fields ?? []).map((field) => (
+                        <p key={field.id}>
+                          <span className="font-medium">{field.label}: </span>
+                          {pairs[item.id]?.[field.id] || "Sin respuesta."}
+                        </p>
                       ))}
-                    </ol>
+                    </div>
                   ) : (
                     <p className="text-sm whitespace-pre-wrap text-[#3d342c]">{texts[item.id] || "Sin respuesta."}</p>
                   )}

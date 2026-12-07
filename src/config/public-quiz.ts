@@ -1,11 +1,17 @@
+export type PublicField = {
+  id: string;
+  label: string;
+  placeholder?: string;
+};
+
 export type PublicQuestion = {
   id: string;
-  type: "text" | "order";
+  type: "text" | "pair";
   topic: string;
   prompt: string;
   placeholder?: string;
   hint?: string;
-  steps?: { id: string; label: string }[];
+  fields?: PublicField[];
 };
 
 export type PublicQuiz = {
@@ -17,8 +23,7 @@ export type PublicQuiz = {
 };
 
 /**
- * Solo los textos que ve el vendedor. El orden de los pasos no es el de la venta:
- * la respuesta correcta vive en el Apps Script.
+ * Solo los textos que ve el vendedor. Las respuestas esperadas viven en el Apps Script.
  */
 export const publicQuiz: PublicQuiz = {
   id: "ia180",
@@ -53,27 +58,23 @@ export const publicQuiz: PublicQuiz = {
     },
     {
       id: "q4",
-      type: "order",
-      topic: "Los seis pasos de la venta",
-      prompt: "Ordena los seis pasos de la venta.",
-      hint: "El de arriba es el primer paso. Arrastra en computador o usa las flechas en el celular.",
-      steps: [
-        { id: "descubrir", label: "Descubrir" },
-        { id: "cerrar", label: "Cerrar" },
-        { id: "presentar", label: "Presentar" },
-        { id: "abrir", label: "Abrir" },
-        { id: "valor-precio", label: "Valor y precio" },
-        { id: "visualizar", label: "Visualizar" },
-      ],
+      type: "text",
+      topic: "Después de la venta",
+      prompt: "¿Qué pasa después de la venta y por qué es importante confirmar el correo del cliente?",
+      placeholder: "Cuéntalo como se lo explicarías a un compañero.",
+      hint: "Di qué ocurre al cerrar y por qué el correo importa.",
     },
     {
       id: "q5",
-      type: "text",
-      topic: "Financiamiento: qué decir y qué no prometer",
+      type: "pair",
+      topic: "Preguntas para cada perfil",
       prompt:
-        "El prospecto dice: «No tengo capital, ¿cómo me apoyan con financiamiento?». ¿Qué respondes y qué NO prometes?",
-      placeholder: "Escribe tu respuesta y, con claridad, qué no le prometes.",
-      hint: "Di cómo respondes y nombra, sin rodeos, lo que no prometes.",
+        "Un prospecto es dueño de su negocio y otro es un empleado que quiere crecer en otras áreas. ¿Qué pregunta le harías a cada uno para detectar su perfil?",
+      hint: "Una pregunta para cada persona, con tus palabras.",
+      fields: [
+        { id: "empresario", label: "Empresario", placeholder: "La pregunta para quien es dueño del negocio" },
+        { id: "empleado", label: "Empleado", placeholder: "La pregunta para quien quiere crecer en otra área" },
+      ],
     },
   ],
 };
