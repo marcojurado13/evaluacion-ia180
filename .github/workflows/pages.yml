@@ -24,10 +24,15 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Escribir la URL del script
+      - name: Usar NEXT_PUBLIC_SCRIPT_URL si existe
         env:
           NEXT_PUBLIC_SCRIPT_URL: ${{ vars.NEXT_PUBLIC_SCRIPT_URL }}
-        run: node -e "const fs=require('fs'); const url=process.env.NEXT_PUBLIC_SCRIPT_URL||''; fs.writeFileSync('public/config.json', JSON.stringify({scriptUrl:url}, null, 2)+'\n');"
+        run: |
+          if [ -n "$NEXT_PUBLIC_SCRIPT_URL" ]; then
+            node -e "const fs=require('fs'); fs.writeFileSync('public/config.json', JSON.stringify({scriptUrl:process.env.NEXT_PUBLIC_SCRIPT_URL}, null, 2)+'\n');"
+          else
+            echo "No hay NEXT_PUBLIC_SCRIPT_URL; se usa public/config.json"
+          fi
       - name: Construir el sitio estático
         env:
           NEXT_PUBLIC_BASE_PATH: /evaluacion-ia180
